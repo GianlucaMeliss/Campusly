@@ -11,11 +11,6 @@
     padding: 8px 0; 
     z-index: 99;
 }
-@media (max-width: 768px) {
-    .toolbar-calendario {
-        top: 60px; /* Sincronizzato con il nuovo header compatto */
-    }
-}
 
 .toolbar-inner {
     display: flex;
@@ -270,61 +265,9 @@ body.dark-mode .lezione-card {
 .skeleton-card { position: absolute; left: 2px; right: 2px; }
 
 /* =========================================
-   6. RESPONSIVE MOBILE
+   6. DETTAGLI MODALE E FORM NUOVO EVENTO
+   (Overlay, content e close sono definiti in style.css)
    ========================================= */
-@media (max-width: 768px) {
-    .toolbar-inner { flex-direction: column; gap: 12px; }
-    
-    .highlight-box { padding: 16px; margin-bottom: 16px; }
-    .hl-titolo { font-size: 20px; }
-    .hl-dettagli { grid-template-columns: 1fr; gap: 8px; } 
-    
-    .calendario-main-container {
-        /* Abilita lo scorrimento orizzontale nativo tipo iOS */
-        overflow-x: auto; 
-        -webkit-overflow-scrolling: touch;
-        scroll-snap-type: x mandatory; 
-        padding-bottom: 10px;
-        /* Ogni giorno occupa almeno 260px, costringendo lo scroll */
-        grid-template-columns: 45px repeat(var(--num-giorni, 5), minmax(260px, 1fr)); 
-    }
-    
-    .angolo-vuoto, .orari-colonna { width: 45px !important; min-width: 45px !important; }
-    .header-colonna, .giorno-colonna { scroll-snap-align: start; scroll-margin-left: 45px; } 
-    .orario-label { font-size: 11px; padding-right: 6px !important; } 
-    
-    .lezione-card { padding: 6px; border-left-width: 4px; } 
-}
-
-/* =========================================
-   7. MODALI (Dettagli ed Eventi Personali)
-   ========================================= */
-.modale-overlay {
-    position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
-    background: rgba(23, 21, 37, 0.6); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-    display: none; 
-    justify-content: center; align-items: center; z-index: 2000;
-}
-
-.modale-content {
-    position: relative; width: 90%; max-width: 480px; max-height: 90vh;
-    overflow-y: auto; margin: 0; 
-    animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@keyframes slideUp {
-    from { opacity: 0; transform: translateY(30px) scale(0.98); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-.modale-close {
-    position: absolute; top: 16px; right: 16px;
-    background: var(--bg-main); width: 32px; height: 32px; border-radius: 50%;
-    border: none; font-size: 20px; display: flex; justify-content: center; align-items: center;
-    cursor: pointer; color: var(--text-secondary); transition: all 0.2s;
-}
-.modale-close:hover { background: var(--border-color); color: var(--text-primary); }
-
 .lista-aule { margin: 5px 0 0 0; font-size: 14px; color: var(--text-primary); }
 .lista-aule li { margin-bottom: 6px; }
 .lista-aule small { color: var(--text-muted); display: block; margin-top: 2px; }
@@ -335,7 +278,7 @@ body.dark-mode .lezione-card {
 .form-orari-row .input-group { flex: 1; }
 
 /* =========================================
-   8. TASTO FLOTTANTE (FAB)
+   7. TASTO FLOTTANTE (FAB)
    ========================================= */
 .fab-add {
     background-color: var(--uni-primary, var(--primary-color));
@@ -351,89 +294,6 @@ body.dark-mode .lezione-card {
 .fab-add:hover {
     transform: scale(1.08);
     background-color: var(--uni-primary-hover, var(--primary-hover));
-}
-
-@media (max-width: 768px) {
-    .fab-add { width: 56px; height: 56px; bottom: 24px; right: 24px; }
-    .form-orari-row { flex-direction: column; align-items: stretch; gap: 12px; }
-}
-
-/* --- MOBILE SPECIFICO PER IL CALENDARIO --- */
-@media (max-width: 768px) {
-    /* Compatta la toolbar superiore */
-    .toolbar-inner { 
-        flex-direction: row; /* Manteniamo tutto su una riga se possibile! */
-        justify-content: space-between;
-        gap: 8px; 
-    }
-    
-    .settimana-nav {
-        gap: 8px; /* Tasti ravvicinati */
-    }
-
-    .btn-icon {
-        padding: 6px; /* Tasti quadrati più piccoli */
-    }
-
-    /* Il box in evidenza diventa quasi edge-to-edge */
-    .highlight-box { 
-        padding: 12px; /* Ridotto drasticamente da 24px/16px */
-        margin-bottom: 12px; 
-        border-radius: var(--radius-md); /* Meno arrotondato sui bordi stretti */
-    }
-    
-    .hl-titolo { 
-        font-size: 1.1rem; /* Ridotto per evitare di occupare 3 righe */
-        margin: 0 0 10px 0;
-    }
-    
-    .hl-dettagli { 
-        grid-template-columns: 1fr; /* Torna su una colonna ma... */
-        gap: 6px; /* ...molto più compatta */
-    } 
-
-    .hl-riga {
-        font-size: 12px; /* Testo dei dettagli più piccolo (aule, prof) */
-    }
-    
-    /* GRIGLIA CALENDARIO EDGE-TO-EDGE */
-    .calendario-main-container {
-        /* Guadagniamo spazio laterale: la colonna orari è strettissima (40px) */
-        grid-template-columns: 40px repeat(var(--num-giorni, 5), minmax(220px, 1fr)); 
-        gap: 8px 4px; /* Riduciamo i gap tra i giorni */
-    }
-    
-    .angolo-vuoto, .orari-colonna { 
-        width: 40px !important; /* Super compatto */
-        min-width: 40px !important; 
-    }
-
-    .header-colonna, .giorno-colonna { 
-        scroll-margin-left: 40px; 
-    } 
-
-    /* CARD DELLE LEZIONI */
-    .lezione-card { 
-        padding: 4px; /* Padding minimo interno */
-        border-left-width: 3px; 
-    } 
-
-    .lezione-titolo {
-        font-size: 11px; /* Testo microscopico ma leggibile per evitare troncamenti */
-        -webkit-line-clamp: 3; /* Permettiamo 3 righe visto che il font è più piccolo */
-    }
-
-    .lezione-orario, .lezione-dettaglio {
-        font-size: 9px;
-    }
-    
-    /* MODALE E TASTO AGGIUNGI (dal tuo vecchio CSS) */
-    .fab-add { 
-        width: 50px; 
-        height: 50px; 
-        bottom: 16px; 
-        right: 16px; 
-    }
 }
 
 /* =========================================
@@ -769,4 +629,101 @@ body.dark-mode .free-slot-chip {
     color: var(--text-primary);
     border-color: var(--border-color);
     box-shadow: none;
+}
+
+/* =========================================
+   RESPONSIVE MOBILE (Unificato)
+   ========================================= */
+@media (max-width: 768px) {
+    .toolbar-calendario {
+        top: 60px; /* Sincronizzato con l'header compatto su mobile */
+    }
+
+    .toolbar-inner {
+        flex-direction: row;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    .settimana-nav {
+        gap: 8px;
+    }
+
+    .btn-icon {
+        padding: 6px;
+    }
+
+    .highlight-box {
+        padding: 12px;
+        margin-bottom: 12px;
+        border-radius: var(--radius-md);
+    }
+
+    .hl-titolo {
+        font-size: 1.1rem;
+        margin: 0 0 10px 0;
+    }
+
+    .hl-dettagli {
+        grid-template-columns: 1fr;
+        gap: 6px;
+    }
+
+    .hl-riga {
+        font-size: 12px;
+    }
+
+    .calendario-main-container {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scroll-snap-type: x mandatory;
+        padding-bottom: 10px;
+        grid-template-columns: 40px repeat(var(--num-giorni, 5), minmax(220px, 1fr));
+        gap: 8px 4px;
+    }
+
+    .angolo-vuoto,
+    .orari-colonna {
+        width: 40px !important;
+        min-width: 40px !important;
+    }
+
+    .header-colonna,
+    .giorno-colonna {
+        scroll-snap-align: start;
+        scroll-margin-left: 40px;
+    }
+
+    .orario-label {
+        font-size: 11px;
+        padding-right: 6px !important;
+    }
+
+    .lezione-card {
+        padding: 4px;
+        border-left-width: 3px;
+    }
+
+    .lezione-titolo {
+        font-size: 11px;
+        -webkit-line-clamp: 3;
+    }
+
+    .lezione-orario,
+    .lezione-dettaglio {
+        font-size: 9px;
+    }
+
+    .form-orari-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+    }
+
+    .fab-add {
+        width: 50px;
+        height: 50px;
+        bottom: 16px;
+        right: 16px;
+    }
 }

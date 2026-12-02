@@ -115,14 +115,14 @@ final class GroupApiController
         Http::json(['status' => 'success']);
     }
 
-    private static function isCourseHidden(string $courseName, array $hiddenCourses): bool
+    public static function isCourseHidden(string $courseName, array $hiddenCourses): bool
     {
-        $normCourse = trim(strtoupper($courseName));
+        $normCourse = Str::normalizeCourseName($courseName);
         if ($normCourse === '') {
             return false;
         }
         foreach ($hiddenCourses as $hc) {
-            $normHidden = trim(strtoupper((string)$hc));
+            $normHidden = Str::normalizeCourseName((string)$hc);
             if ($normHidden !== '' && $normCourse === $normHidden) {
                 return true;
             }
@@ -156,6 +156,11 @@ final class GroupApiController
         $hiddenCourseModel = new HiddenCourseModel();
         $personalEventModel = new PersonalEventModel();
 
+        $memberIds = array_map(static fn (array $m): int => (int)$m['id'], $members);
+        $hiddenCoursesByUser = $hiddenCourseModel->getHiddenCoursesForUsers($memberIds);
+        $userCoursesByUser = $userModel->getUserCoursesForUsers($memberIds);
+        $personalEventsByUser = $personalEventModel->getUserEventsForUsers($memberIds, $dataInizio, $dataFine);
+
         $memoizedSchedules = [];
 
         foreach ($members as $member) {
@@ -163,8 +168,8 @@ final class GroupApiController
             $privacy = (string)$member['privacy_level'];
             $isMe = ($memberId === $userId);
 
-            $hiddenCourses = $hiddenCourseModel->getHiddenCourses($memberId);
-            $userCourses = $userModel->getUserCourses($memberId);
+            $hiddenCourses = $hiddenCoursesByUser[$memberId] ?? [];
+            $userCourses = $userCoursesByUser[$memberId] ?? [];
 
             $eventiUniv = [];
             if (!empty($userCourses)) {
@@ -180,7 +185,7 @@ final class GroupApiController
                 $eventiUniv = $memoizedSchedules[$cacheKey];
             }
 
-            $eventiPers = $personalEventModel->getUserEvents($memberId, $dataInizio, $dataFine);
+            $eventiPers = $personalEventsByUser[$memberId] ?? [];
 
             foreach ($eventiUniv as $ev) {
                 if (($ev['stato'] ?? '') === 'A') {

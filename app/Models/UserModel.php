@@ -97,6 +97,58 @@ class UserModel extends Model
         return $stmt->fetchAll() ?: [];
     }
 
+    /**
+     * Carica in batch i corsi accademici per un elenco di utenti.
+     *
+     * @param array<int, int|string> $userIds
+     * @return array<int, array<int, array<string, mixed>>>
+     */
+    public function getUserCoursesForUsers(array $userIds): array
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', $userIds),
+            static fn (int $id): bool => $id > 0
+        )));
+
+        if (empty($ids)) {
+            return [];
+        }
+
+        $grouped = [];
+        foreach ($ids as $id) {
+            $grouped[$id] = [];
+        }
+
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->prepare("
+            SELECT 
+                uap.user_id,
+                uap.id AS profile_id,
+                cc.api_config AS external_course_id, 
+                cc.campus_location,
+                cc.year,
+                c.name AS course_name,
+                c.university_id,
+                u.name AS uni_name,
+                u.adapter_class 
+            FROM user_academic_profiles uap
+            JOIN course_curriculums cc ON uap.curriculum_id = cc.id
+            JOIN courses c ON uap.course_id = c.id
+            JOIN universities u ON c.university_id = u.id
+            WHERE uap.user_id IN ($placeholders)
+            ORDER BY uap.user_id ASC, uap.is_primary DESC, uap.id ASC
+        ");
+        $stmt->execute($ids);
+
+        while ($row = $stmt->fetch(\PDO::FETCH_ASSOC)) {
+            $uid = (int)$row['user_id'];
+            unset($row['user_id']);
+            $grouped[$uid][] = $row;
+        }
+
+        return $grouped;
+    }
+
     public function removeUserCourse(int $userId, int $profileId): void
     {
         $stmt = $this->db->prepare("DELETE FROM user_academic_profiles WHERE id = :id AND user_id = :uid");

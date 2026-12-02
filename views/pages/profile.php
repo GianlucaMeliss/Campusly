@@ -144,8 +144,8 @@
         <h2 class="section-title">Unisciti a un Gruppo</h2>
         <form id="form-unisciti-gruppo" class="campusly-form" onsubmit="uniscitiGruppo(event)">
             <div class="form-group">
-                <label>Codice di Invito</label>
-                <input type="text" id="join-group-code" required placeholder="Es. A1B2C3D4" style="text-transform: uppercase;">
+                <label>Codice di Invito (12 caratteri)</label>
+                <input type="text" id="join-group-code" required maxlength="16" placeholder="Es. A1B2C3D4E5F6" style="text-transform: uppercase; font-family: monospace; letter-spacing: 1px;">
             </div>
             <div class="form-group">
                 <label>Tuo Livello di Privacy</label>
@@ -282,7 +282,18 @@
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN },
                 body: JSON.stringify({ course_name: nomeCorso })
             });
-            if (response.ok) location.reload(); 
+            if (response.ok) {
+                try {
+                    localStorage.removeItem('campusly_corsi_nascosti');
+                    for (let i = localStorage.length - 1; i >= 0; i--) {
+                        const k = localStorage.key(i);
+                        if (k && k.startsWith('campusly_week_')) {
+                            localStorage.removeItem(k);
+                        }
+                    }
+                } catch (e) {}
+                location.reload();
+            }
         } catch (error) { alert("Errore di connessione al Cloud."); }
     };
 </script>

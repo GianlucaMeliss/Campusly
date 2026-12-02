@@ -73,6 +73,7 @@ final class CalendarApiController
                 'nome'              => $ev['title'],
                 'dataInizio'        => str_replace(' ', 'T', (string)$ev['start_time']) . 'Z',
                 'dataFine'          => str_replace(' ', 'T', (string)$ev['end_time']) . 'Z',
+                'luogo'             => $ev['location'],
                 'tipoAbbreviazione' => 'Personale',
                 'risorse'           => [['aula' => ['descrizione' => $ev['location']]]],
                 'isPersonale'       => true,
@@ -97,14 +98,14 @@ final class CalendarApiController
         }
 
         $model = new PersonalEventModel();
-        $model->createEvent($userId, [
+        $eventId = $model->createEvent($userId, [
             'title'      => Str::cut($title, 255),
             'start_time' => gmdate('Y-m-d H:i:s', $startTs),
             'end_time'   => gmdate('Y-m-d H:i:s', $endTs),
             'location'   => Str::cut($location !== '' ? $location : 'Non specificato', 255),
         ]);
 
-        Http::json(['status' => 'success']);
+        Http::json(['status' => 'success', 'id' => $eventId]);
     }
 
     public function deletePersonalEvent(string $eventId): void
@@ -128,7 +129,7 @@ final class CalendarApiController
         $data = Http::input();
 
         $courseName = isset($data['course_name']) && is_string($data['course_name'])
-            ? Str::cut(trim($data['course_name']), 255)
+            ? Str::cut(Str::normalizeCourseName($data['course_name']), 255)
             : '';
 
         if ($courseName === '') {
@@ -136,7 +137,7 @@ final class CalendarApiController
         }
 
         $model = new HiddenCourseModel();
-        $result = $model->toggleCourse($userId, strtoupper($courseName));
+        $result = $model->toggleCourse($userId, $courseName);
         Http::json($result);
     }
 }

@@ -123,11 +123,14 @@
                     </form>
                 </div>
             </div>
+        </div>
+    </div>
+</section>
 
 <!-- Passiamo le variabili essenziali al JS -->
 <script>
     window.APP_BASE_PATH = '<?= htmlspecialchars($basePath ?? '') ?>';
-    window.CSRF_TOKEN = '<?= htmlspecialchars($_SESSION['csrf_token']) ?>';
+    window.CSRF_TOKEN = '<?= htmlspecialchars($_SESSION['csrf_token'] ?? '') ?>';
 </script>
 
 <!-- 2. Carichiamo il file JS esterno corretto -->

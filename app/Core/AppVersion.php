@@ -9,8 +9,14 @@ namespace App\Core;
  */
 final class AppVersion
 {
+    private static ?string $cached = null;
+
     public static function current(): string
     {
+        if (self::$cached !== null) {
+            return self::$cached;
+        }
+
         $files = array_merge(
             glob(BASEPATH . '/public/assets/js/*.js') ?: [],
             glob(BASEPATH . '/public/assets/css/*.css') ?: [],
@@ -25,6 +31,7 @@ final class AppVersion
         }
         sort($parts);
 
-        return substr(md5(implode('|', $parts)), 0, 12);
+        self::$cached = substr(md5(implode('|', $parts)), 0, 12);
+        return self::$cached;
     }
 }

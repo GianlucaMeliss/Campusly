@@ -11,6 +11,10 @@ let corsiDaNascondere = [];
 let eventiPersonaliCloud = []; 
 let eventiSettimana = [];
 let indiceEvidenza = 0;
+let activeLoadToken = 0;
+let activeAbortController = null;
+let ultimoPayloadCalendario = null;
+let ultimoLunediRender = null;
 // Imposta di default il giorno corrente (da Lunedì=1 a Venerdì=5)
 const oggiDay = new Date().getDay();
 let giornoSelezionatoGruppo = (oggiDay >= 1 && oggiDay <= 5) ? oggiDay : 1;
@@ -91,52 +95,156 @@ function isAulaValida(aula) {
     return aula && aula.descrizione ? true : false; 
 }
 
+function normalizzaNomeCorso(nome) {
+    return String(nome ?? '').trim().toUpperCase();
+}
+
+function isCorsoNascosto(nomeCorso) {
+    const norm = normalizzaNomeCorso(nomeCorso);
+    if (!norm) return false;
+    return corsiDaNascondere.some(c => normalizzaNomeCorso(c) === norm);
+}
+
+function formattaDataLocaleISO(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
+function getWeekCacheKey(dataRif, groupId = window.ACTIVE_GROUP_ID) {
+    const lunedi = ottieniLunedi(dataRif);
+    lunedi.setHours(0, 0, 0, 0);
+    return `campusly_week_${formattaDataLocaleISO(lunedi)}_g${groupId || 'me'}`;
+}
+
+function getPersonalEventsCacheKey(lunedi) {
+    return `campusly_eventi_personali_${formattaDataLocaleISO(lunedi)}`;
+}
+
+function invalidaCacheSettimane(onlyGroupId = null) {
+    try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+            const k = localStorage.key(i);
+            if (!k || !k.startsWith('campusly_week_')) continue;
+            if (onlyGroupId !== null && !k.endsWith(`_g${onlyGroupId}`)) continue;
+            localStorage.removeItem(k);
+        }
+    } catch (e) {}
+}
+
+function invalidaCacheEventiPersonali() {
+    try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+            const k = localStorage.key(i);
+            if (k && (k === 'campusly_eventi_personali' || k.startsWith('campusly_eventi_personali_'))) {
+                localStorage.removeItem(k);
+            }
+        }
+    } catch (e) {}
+}
+
 // ==========================================
 // CORE DEL CALENDARIO: CARICAMENTO DATI
 // ==========================================
-function caricaDatiUtente() {
+function leggiCacheDatiUtente(lunedi) {
     try {
         const cacheCorsi = localStorage.getItem('campusly_corsi_nascosti');
-        const cacheEventi = localStorage.getItem('campusly_eventi_personali');
-        if (cacheCorsi) corsiDaNascondere = JSON.parse(cacheCorsi);
-        if (cacheEventi) eventiPersonaliCloud = JSON.parse(cacheEventi);
-    } catch(e) {
-        console.error("Cache preferenze corrotta, pulizia.");
+        if (cacheCorsi) {
+            const parsedCorsi = JSON.parse(cacheCorsi);
+            corsiDaNascondere = Array.isArray(parsedCorsi) ? parsedCorsi : [];
+        }
+    } catch (e) {
+        console.error("Cache corsi nascosti corrotta, pulizia.");
+        corsiDaNascondere = [];
         localStorage.removeItem('campusly_corsi_nascosti');
-        localStorage.removeItem('campusly_eventi_personali');
     }
 
-    fetch(`${API_BASE_PATH}/api/corsi-nascosti`)
-        .then(res => res.ok ? res.json() : null)
-        .then(data => {
-            if (data) {
-                corsiDaNascondere = data;
-                localStorage.setItem('campusly_corsi_nascosti', JSON.stringify(data));
-            }
-        }).catch(() => {});
+    try {
+        const weekKey = getPersonalEventsCacheKey(lunedi);
+        const cacheEventi = localStorage.getItem(weekKey) ?? localStorage.getItem('campusly_eventi_personali');
+        if (cacheEventi) {
+            const parsedEventi = JSON.parse(cacheEventi);
+            eventiPersonaliCloud = Array.isArray(parsedEventi) ? parsedEventi : [];
+        }
+    } catch (e) {
+        console.error("Cache eventi personali corrotta, pulizia.");
+        eventiPersonaliCloud = [];
+        invalidaCacheEventiPersonali();
+    }
+}
 
-    fetch(`${API_BASE_PATH}/api/eventi-personali`)
-        .then(res => res.ok ? res.json() : null)
-        .then(data => {
-            if (data) {
-                eventiPersonaliCloud = data;
-                localStorage.setItem('campusly_eventi_personali', JSON.stringify(data));
-            }
-        }).catch(() => {});
+async function caricaDatiUtente(lunedi, domenica, loadToken) {
+    const prevHiddenJson = JSON.stringify(corsiDaNascondere);
+    const prevPersonalJson = JSON.stringify(eventiPersonaliCloud);
+
+    const hiddenPromise = fetch(`${API_BASE_PATH}/api/corsi-nascosti`)
+        .then(res => (res.ok ? res.json() : null))
+        .catch(() => null);
+
+    const personalUrl = `${API_BASE_PATH}/api/eventi-personali?inizio=${encodeURIComponent(lunedi.toISOString())}&fine=${encodeURIComponent(domenica.toISOString())}`;
+    const personalPromise = window.ACTIVE_GROUP_ID
+        ? Promise.resolve(null)
+        : fetch(personalUrl)
+            .then(res => (res.ok ? res.json() : null))
+            .catch(() => null);
+
+    const [hiddenData, personalData] = await Promise.all([hiddenPromise, personalPromise]);
+
+    if (loadToken !== activeLoadToken) {
+        return { changed: false };
+    }
+
+    if (Array.isArray(hiddenData)) {
+        corsiDaNascondere = hiddenData;
+        try {
+            localStorage.setItem('campusly_corsi_nascosti', JSON.stringify(hiddenData));
+        } catch (e) {}
+    }
+
+    if (Array.isArray(personalData)) {
+        eventiPersonaliCloud = personalData;
+        try {
+            localStorage.setItem(getPersonalEventsCacheKey(lunedi), JSON.stringify(personalData));
+            localStorage.setItem('campusly_eventi_personali', JSON.stringify(personalData));
+        } catch (e) {}
+    }
+
+    const changed =
+        JSON.stringify(corsiDaNascondere) !== prevHiddenJson ||
+        JSON.stringify(eventiPersonaliCloud) !== prevPersonalJson;
+
+    if (
+        changed &&
+        !window.ACTIVE_GROUP_ID &&
+        ultimoPayloadCalendario !== null &&
+        ultimoLunediRender &&
+        ultimoLunediRender.getTime() === lunedi.getTime()
+    ) {
+        renderizzaCalendario(ultimoPayloadCalendario, lunedi, false);
+    }
+
+    return { changed };
 }
 
 async function caricaSettimana(dataRif) {
     const labelSettimana = document.getElementById('label-settimana');
     const syncStatus = document.getElementById('sync-status');
-    
+
+    const loadToken = ++activeLoadToken;
+    if (activeAbortController) {
+        activeAbortController.abort();
+    }
+
     const lunedi = ottieniLunedi(dataRif);
     lunedi.setHours(0, 0, 0, 0);
     const domenica = new Date(lunedi);
     domenica.setDate(lunedi.getDate() + 6);
     domenica.setHours(23, 59, 59, 999);
 
-    const strLunedi = lunedi.toISOString().split('T')[0];
-    const cacheKey = `campusly_week_${strLunedi}_g${window.ACTIVE_GROUP_ID || 'me'}`;
+    const cacheKey = getWeekCacheKey(lunedi);
+    ultimoPayloadCalendario = null;
+    ultimoLunediRender = null;
 
     if (labelSettimana) {
         labelSettimana.textContent = `${lunedi.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })} - ${domenica.toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}`;
@@ -147,7 +255,7 @@ async function caricaSettimana(dataRif) {
         syncStatus.title = "Aggiornamento in corso...";
     }
 
-    caricaDatiUtente(); 
+    leggiCacheDatiUtente(lunedi);
 
     let datiCacheText = localStorage.getItem(cacheKey);
     let cacheValida = false;
@@ -156,6 +264,8 @@ async function caricaSettimana(dataRif) {
     try {
         if (datiCacheText) {
             const payloadGrezzo = JSON.parse(datiCacheText);
+            ultimoPayloadCalendario = payloadGrezzo;
+            ultimoLunediRender = new Date(lunedi);
             if (window.ACTIVE_GROUP_ID) {
                 renderizzaAgendaGruppo(payloadGrezzo, lunedi);
             } else {
@@ -166,35 +276,46 @@ async function caricaSettimana(dataRif) {
     } catch (e) {
         console.warn("JSON in cache non valido. Pulizia forzata.");
         localStorage.removeItem(cacheKey);
+        ultimoPayloadCalendario = null;
+        ultimoLunediRender = null;
     }
 
     if (!cacheValida) mostraSkeleton();
 
-    let endpoint = window.ACTIVE_GROUP_ID ? `/api/calendario/gruppo/${window.ACTIVE_GROUP_ID}` : `/api/calendario`;
+    const userDataPromise = caricaDatiUtente(lunedi, domenica, loadToken);
+
+    const endpoint = window.ACTIVE_GROUP_ID ? `/api/calendario/gruppo/${window.ACTIVE_GROUP_ID}` : `/api/calendario`;
     const urlProxy = `${API_BASE_PATH}${endpoint}?inizio=${encodeURIComponent(lunedi.toISOString())}&fine=${encodeURIComponent(domenica.toISOString())}`;
-    
 
     const ctrl = new AbortController();
+    activeAbortController = ctrl;
     const timer = setTimeout(() => ctrl.abort(), 8000);
     try {
         const response = await fetch(urlProxy, { signal: ctrl.signal });
         if (!response.ok) throw new Error(`Errore HTTP: ${response.status}`);
-        
-        const datiReteText = await response.text();
 
+        const datiReteText = await response.text();
         const payloadGrezzo = JSON.parse(datiReteText); // Se non è JSON, salta nel catch e non salva
 
-        if (datiReteText !== datiCacheText) {
-            const lunediCheck = ottieniLunedi(dataRiferimento);
-            lunediCheck.setHours(0, 0, 0, 0);
-            if (lunedi.getTime() !== lunediCheck.getTime()) return; 
-            
+        const userDataResult = await userDataPromise;
+        if (loadToken !== activeLoadToken) return;
+
+        const lunediCheck = ottieniLunedi(dataRiferimento);
+        lunediCheck.setHours(0, 0, 0, 0);
+        if (lunedi.getTime() !== lunediCheck.getTime()) return;
+
+        try {
             localStorage.setItem(cacheKey, datiReteText);
-            
+        } catch (e) {}
+
+        ultimoPayloadCalendario = payloadGrezzo;
+        ultimoLunediRender = new Date(lunedi);
+
+        if (!cacheValida || datiReteText !== datiCacheText || userDataResult.changed) {
             if (window.ACTIVE_GROUP_ID) {
                 renderizzaAgendaGruppo(payloadGrezzo, lunedi);
             } else {
-                renderizzaCalendario(payloadGrezzo, lunedi, !cacheValida); 
+                renderizzaCalendario(payloadGrezzo, lunedi, !cacheValida);
             }
         }
 
@@ -204,6 +325,12 @@ async function caricaSettimana(dataRif) {
             setTimeout(() => { if (syncStatus.innerHTML === svgSuccess) syncStatus.innerHTML = ''; }, 3000);
         }
     } catch (error) {
+        if (error && error.name === 'AbortError' && loadToken !== activeLoadToken) {
+            return;
+        }
+        await userDataPromise;
+        if (loadToken !== activeLoadToken) return;
+
         if (syncStatus) {
             syncStatus.innerHTML = svgOffline;
             syncStatus.title = "Modalità Offline";
@@ -212,8 +339,11 @@ async function caricaSettimana(dataRif) {
             const container = document.getElementById('calendario-container');
             if (container) container.innerHTML = `<div class="errore" style="color:red; padding:20px; text-align:center;">⚠️ Nessuna connessione e nessun dato in memoria.</div>`;
         }
-    }finally {
+    } finally {
         clearTimeout(timer);
+        if (activeAbortController === ctrl) {
+            activeAbortController = null;
+        }
     }
 }
 
@@ -303,8 +433,7 @@ function renderizzaCalendario(eventiGrezzi, lunedi, faiScroll = false) {
     if (eventiGrezzi && Array.isArray(eventiGrezzi)) {
         eventi = eventiGrezzi.filter(evento => {
             if (evento.stato === 'A') return false; 
-            const nomeCorso = (evento.nome || "").toUpperCase();
-            return !corsiDaNascondere.some(c => nomeCorso.includes(c.toUpperCase()));
+            return !isCorsoNascosto(evento.nome);
         });
     }
 
@@ -376,7 +505,7 @@ function renderizzaCalendario(eventiGrezzi, lunedi, faiScroll = false) {
 
     eventiSettimana.forEach(evento => {
         const dInizio = new Date(evento.dataInizio);
-        const gTrovato = giorniLavorativi.find(g => g.dataOggetto.getDate() === dInizio.getDate());
+        const gTrovato = giorniLavorativi.find(g => stessoGiornoLocale(g.dataOggetto, dInizio));
         if (gTrovato) gTrovato.lezioni.push(evento);
     });
 
@@ -392,7 +521,7 @@ function renderizzaCalendario(eventiGrezzi, lunedi, faiScroll = false) {
     wrapper.style.setProperty('--num-giorni', maxGiorni);
     
     giorniLavorativi.forEach(giorno => {
-        const isOggi = adesso.getDate() === giorno.dataOggetto.getDate() && adesso.getMonth() === giorno.dataOggetto.getMonth();
+        const isOggi = stessoGiornoLocale(giorno.dataOggetto, adesso);
         const classeOggi = isOggi ? 'header-oggi' : '';
         wrapper.innerHTML += `<div class="header-colonna ${classeOggi}">${giorno.dataTesto}</div>`;
     });
@@ -411,7 +540,7 @@ function renderizzaCalendario(eventiGrezzi, lunedi, faiScroll = false) {
         colonna.className = 'giorno-colonna';
         colonna.style.height = `${altezzaTotale}px`;
 
-        const isOggi = adesso.getDate() === giorno.dataOggetto.getDate() && adesso.getMonth() === giorno.dataOggetto.getMonth();
+        const isOggi = stessoGiornoLocale(giorno.dataOggetto, adesso);
         
         if (isOggi) colonna.id = 'colonna-oggi';
 
@@ -473,7 +602,7 @@ function renderizzaCalendario(eventiGrezzi, lunedi, faiScroll = false) {
             card.innerHTML = `
                 <div class="lezione-titolo">${titolo}</div>
                 <div class="lezione-orario">${icnOra} ${orario}</div>
-                <div class="lezione-dettaglio">${icnAula} ${esc(evento.isPersonale ? (evento.luogo || 'Personale') : auleTesto)}</div>
+                <div class="lezione-dettaglio">${icnAula} ${esc(evento.isPersonale ? (evento.luogo || (aule.length > 0 ? auleTesto : 'Personale')) : auleTesto)}</div>
             `;
             colonna.appendChild(card);
         });
@@ -605,9 +734,9 @@ function renderizzaAgendaGruppo(payload, lunedi) {
     // 2. Banner Finestre Libere Comuni
     const nomeGiornoEsteso = dataRifGiorno.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'short' });
     htmlTop += `<div class="free-slots-banner">
-        <!--<div class="free-slots-title">
+        <!-- <div class="free-slots-title">
             <span>✨ Finestre libere per tutti (${esc(nomeGiornoEsteso)} tra le 08:30 e le 18:30)</span>
-        </div>--!>
+        </div> -->
         <div class="free-slots-list">`;
 
     if (finestreComuni.length > 0) {
@@ -761,9 +890,7 @@ window.cambiaPrivacyGruppo = async function(groupId, privacyLevel) {
             body: JSON.stringify({ group_id: groupId, privacy_level: privacyLevel, csrf_token: csrfToken() })
         });
         if (res.ok) {
-            const lunedi = ottieniLunedi(dataRiferimento);
-            lunedi.setHours(0, 0, 0, 0);
-            localStorage.removeItem(`campusly_week_${lunedi.toISOString().split('T')[0]}_g${groupId}`);
+            invalidaCacheSettimane(groupId);
             caricaSettimana(dataRiferimento);
         }
     } catch (e) {
@@ -946,12 +1073,13 @@ function esportaSettimanaICS() {
     const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
-    const strDataFile = ottieniLunedi(dataRiferimento).toISOString().split('T')[0];
+    const strDataFile = formattaDataLocaleISO(ottieniLunedi(dataRiferimento));
     link.href = url;
     link.setAttribute('download', `Campusly_${strDataFile}.ics`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    window.URL.revokeObjectURL(url);
 }
 
 // ==========================================
@@ -998,8 +1126,9 @@ window.apriModaleDettagli = function(evento) {
         partizioneHtml = `<div class="hl-riga">${icnPartizione} <span><strong>Partizione:</strong> ${esc((partizione.codice ? partizione.codice + ' - ' : '') + partizione.descrizione)}</span></div>`;
     }
 
-    document.querySelector('.modale-content').style.setProperty('--card-hue', hueMateria);
-    const isHidden = corsiDaNascondere.some(c => (evento.nome || "").toUpperCase().includes(c));
+    const modalContent = modale.querySelector('.modale-content');
+    if (modalContent) modalContent.style.setProperty('--card-hue', hueMateria);
+    const isHidden = isCorsoNascosto(evento.nome);
     const toggleBtnText = isHidden ? "👁️ Mostra di nuovo" : "🚫 Nascondi corso";
     const toggleBtnColor = isHidden ? "#10b981" : "#ef4444";
 
@@ -1040,34 +1169,75 @@ window.apriModaleDettagli = function(evento) {
 };
 
 window.toggleCorsoNascosto = async function(nomeCorso) {
-    if(!nomeCorso) return;
+    if (!nomeCorso) return;
     try {
         const response = await fetch(`${API_BASE_PATH}/api/corsi-nascosti/toggle`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() },
             body: JSON.stringify({ course_name: nomeCorso })
         });
-        if (response.ok) {
-            document.getElementById('modale-dettagli').style.display = 'none';
-            // Cancelliamo la cache per forzare un ricaricamento pulito
-            localStorage.removeItem(`campusly_week_${ottieniLunedi(dataRiferimento).toISOString().split('T')[0]}_gme`);
-            caricaSettimana(dataRiferimento);
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+
+        const resData = await response.json().catch(() => ({}));
+        const norm = normalizzaNomeCorso(nomeCorso);
+        if (resData.action === 'unhidden') {
+            corsiDaNascondere = corsiDaNascondere.filter(c => normalizzaNomeCorso(c) !== norm);
+        } else if (resData.action === 'hidden') {
+            if (!corsiDaNascondere.some(c => normalizzaNomeCorso(c) === norm)) {
+                corsiDaNascondere.push(norm);
+            }
+        } else if (isCorsoNascosto(nomeCorso)) {
+            corsiDaNascondere = corsiDaNascondere.filter(c => normalizzaNomeCorso(c) !== norm);
+        } else {
+            corsiDaNascondere.push(norm);
         }
-    } catch (error) { alert("Impossibile aggiornare l'impostazione in Cloud."); }
+
+        try {
+            localStorage.setItem('campusly_corsi_nascosti', JSON.stringify(corsiDaNascondere));
+        } catch (e) {}
+        invalidaCacheSettimane();
+
+        const modale = document.getElementById('modale-dettagli');
+        if (modale) modale.style.display = 'none';
+
+        if (!window.ACTIVE_GROUP_ID && ultimoPayloadCalendario && ultimoLunediRender) {
+            renderizzaCalendario(ultimoPayloadCalendario, ultimoLunediRender, false);
+        }
+        caricaSettimana(dataRiferimento);
+    } catch (error) {
+        alert("Impossibile aggiornare l'impostazione in Cloud.");
+    }
 };
 
 window.eliminaEventoPersonale = async function(id) {
-    if(confirm("Vuoi davvero eliminare questo evento personale?")) {
+    if (confirm("Vuoi davvero eliminare questo evento personale?")) {
         try {
             const res = await fetch(`${API_BASE_PATH}/api/eventi-personali/delete/${encodeURIComponent(id)}`, {
                 method: 'POST',
                 headers: { 'X-CSRF-Token': csrfToken() }
             });
             if (!res.ok) throw new Error('HTTP ' + res.status);
-            document.getElementById('modale-dettagli').style.display = 'none';
-            localStorage.removeItem(`campusly_week_${ottieniLunedi(dataRiferimento).toISOString().split('T')[0]}_gme`);
+
+            eventiPersonaliCloud = eventiPersonaliCloud.filter(ev => String(ev.idPersonale) !== String(id));
+            invalidaCacheEventiPersonali();
+            try {
+                if (ultimoLunediRender) {
+                    localStorage.setItem(getPersonalEventsCacheKey(ultimoLunediRender), JSON.stringify(eventiPersonaliCloud));
+                }
+                localStorage.setItem('campusly_eventi_personali', JSON.stringify(eventiPersonaliCloud));
+            } catch (e) {}
+            invalidaCacheSettimane();
+
+            const modale = document.getElementById('modale-dettagli');
+            if (modale) modale.style.display = 'none';
+
+            if (!window.ACTIVE_GROUP_ID && ultimoPayloadCalendario && ultimoLunediRender) {
+                renderizzaCalendario(ultimoPayloadCalendario, ultimoLunediRender, false);
+            }
             caricaSettimana(dataRiferimento);
-        } catch (error) { alert("Errore durante l'eliminazione dell'evento"); }
+        } catch (error) {
+            alert("Errore durante l'eliminazione dell'evento");
+        }
     }
 };
 
@@ -1084,7 +1254,11 @@ window.cambiaEvidenza = function(direzione) {
 };
 window.cambiaGiornoGruppo = function(giornoIdx) {
     giornoSelezionatoGruppo = giornoIdx;
-    caricaSettimana(dataRiferimento); 
+    if (window.ACTIVE_GROUP_ID && ultimoPayloadCalendario && ultimoLunediRender) {
+        renderizzaAgendaGruppo(ultimoPayloadCalendario, ultimoLunediRender);
+    } else {
+        caricaSettimana(dataRiferimento);
+    }
 };
 
 // ==========================================
@@ -1123,7 +1297,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 modaleForm.style.display = 'none';
                 form.reset();
-                localStorage.removeItem(`campusly_week_${ottieniLunedi(dataRiferimento).toISOString().split('T')[0]}_gme`);
+                invalidaCacheEventiPersonali();
+                invalidaCacheSettimane();
                 caricaSettimana(dataRiferimento);
             } catch (error) { alert("Impossibile salvare l'evento. Controlla che l'ora di fine sia successiva all'inizio e riprova."); }
         });
@@ -1175,9 +1350,12 @@ window.chiudiWhatsNew = function() {
 };
 
 document.addEventListener('DOMContentLoaded', () => {
-    if (!localStorage.getItem(WHATS_NEW_VERSION)) {
-        const modal = document.getElementById('whats-new-modal');
-        if (modal) {
+    const modal = document.getElementById('whats-new-modal');
+    if (modal) {
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) window.chiudiWhatsNew();
+        });
+        if (!localStorage.getItem(WHATS_NEW_VERSION)) {
             setTimeout(() => { modal.style.display = 'flex'; }, 800);
         }
     }

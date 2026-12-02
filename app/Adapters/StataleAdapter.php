@@ -3,25 +3,32 @@ declare(strict_types=1);
 
 namespace App\Adapters;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Exception;
+use Throwable;
 
 class StataleAdapter implements UniversityAdapterInterface
 {
     protected const API_URL = 'https://orari.unimi.it/PortaleStudenti/grid_call.php';
     protected const UNI_LABEL = 'Statale';
+    private const SOURCE_TIMEZONE = 'Europe/Rome';
 
     public function buildRequest(string $startDate, string $endDate, array $courseConfig): array
     {
         $corso = $courseConfig['corso'] ?? '';
         $anno2 = $courseConfig['anno2'] ?? '';
-        $annoAccademico = $courseConfig['anno'] ?? date('Y');
+        $annoAccademico = $courseConfig['anno'] ?? gmdate('Y');
 
         if (empty($corso) || empty($anno2)) {
             throw new Exception("Configurazione corso " . static::UNI_LABEL . " mancante.");
         }
 
         $dataInizioTs = strtotime($startDate);
-        $dataEasyStaff = date('d-m-Y', $dataInizioTs ?: time());
+        $romeTz = new DateTimeZone(self::SOURCE_TIMEZONE);
+        $dtStart = (new DateTimeImmutable('@' . ($dataInizioTs !== false ? $dataInizioTs : time())))
+            ->setTimezone($romeTz);
+        $dataEasyStaff = $dtStart->format('d-m-Y');
 
         $queryData = http_build_query([
             'view'       => 'easycourse',
@@ -45,6 +52,46 @@ class StataleAdapter implements UniversityAdapterInterface
         ];
     }
 
+    private static function parseRomeDateTimeToUtc(
+        string $dateRaw,
+        string $timeRaw,
+        DateTimeZone $sourceTz,
+        DateTimeZone $utcTz
+    ): ?string {
+        $dateClean = str_replace('/', '-', trim($dateRaw));
+        $timeClean = trim($timeRaw);
+        $combined = $dateClean . ' ' . $timeClean;
+
+        $formats = [
+            '!j-n-Y G:i:s',
+            '!j-n-Y G:i',
+            '!Y-n-j G:i:s',
+            '!Y-n-j G:i',
+        ];
+
+        $dt = null;
+        foreach ($formats as $format) {
+            $parsed = DateTimeImmutable::createFromFormat($format, $combined, $sourceTz);
+            if ($parsed !== false) {
+                $errors = DateTimeImmutable::getLastErrors();
+                if ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0)) {
+                    $dt = $parsed;
+                    break;
+                }
+            }
+        }
+
+        if ($dt === null) {
+            try {
+                $dt = new DateTimeImmutable($combined, $sourceTz);
+            } catch (Throwable) {
+                return null;
+            }
+        }
+
+        return $dt->setTimezone($utcTz)->format('Y-m-d\TH:i:s.000\Z');
+    }
+
     public function parseResponse(string $body, int $httpCode, string $startDate = '', string $endDate = ''): array
     {
         if ($httpCode !== 200) {
@@ -52,20 +99,22 @@ class StataleAdapter implements UniversityAdapterInterface
         }
 
         $data = json_decode($body, true);
-        $eventiOriginali = is_array($data) ? ($data['celle'] ?? []) : [];
+        $eventiOriginali = (is_array($data) && isset($data['celle']) && is_array($data['celle'])) ? $data['celle'] : [];
         $eventiNormalizzati = [];
+
+        $romeTz = new DateTimeZone(self::SOURCE_TIMEZONE);
+        $utcTz = new DateTimeZone('UTC');
 
         foreach ($eventiOriginali as $evento) {
             if (empty($evento['data']) || empty($evento['ora_inizio']) || empty($evento['ora_fine'])) {
                 continue;
             }
 
-            $dataPulita = str_replace('/', '-', (string)$evento['data']);
-            $startStr = $dataPulita . ' ' . $evento['ora_inizio'];
-            $endStr = $dataPulita . ' ' . $evento['ora_fine'];
-
-            $isoStart = date('Y-m-d\TH:i:s.000', (int)strtotime($startStr));
-            $isoEnd = date('Y-m-d\TH:i:s.000', (int)strtotime($endStr));
+            $isoStart = self::parseRomeDateTimeToUtc((string)$evento['data'], (string)$evento['ora_inizio'], $romeTz, $utcTz);
+            $isoEnd = self::parseRomeDateTimeToUtc((string)$evento['data'], (string)$evento['ora_fine'], $romeTz, $utcTz);
+            if ($isoStart === null || $isoEnd === null) {
+                continue;
+            }
 
             $rawAula = (string)($evento['aula'] ?? 'Aula non assegnata');
             $descrizioneAula = $rawAula;

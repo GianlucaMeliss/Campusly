@@ -28,7 +28,7 @@ final class RateLimiter extends Model
 
     public function tooManyAttempts(string $bucket, string $id, int $max, int $windowSeconds): bool
     {
-        $since = date('Y-m-d H:i:s', time() - $windowSeconds);
+        $since = gmdate('Y-m-d H:i:s', time() - $windowSeconds);
         try {
             $stmt = $this->db->prepare("
                 SELECT COUNT(*) 
@@ -58,7 +58,7 @@ final class RateLimiter extends Model
             $this->purgeOld();
         }
 
-        $now = date('Y-m-d H:i:s');
+        $now = gmdate('Y-m-d H:i:s');
         try {
             $stmt = $this->db->prepare("
                 INSERT INTO rate_limits (bucket, identifier, created_at) 
@@ -100,7 +100,7 @@ final class RateLimiter extends Model
     private function purgeOld(): void
     {
         try {
-            $yesterday = date('Y-m-d H:i:s', time() - 86400);
+            $yesterday = gmdate('Y-m-d H:i:s', time() - 86400);
             $stmt = $this->db->prepare("DELETE FROM rate_limits WHERE created_at < :yesterday");
             $stmt->execute(['yesterday' => $yesterday]);
         } catch (Throwable) {

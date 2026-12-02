@@ -21,6 +21,7 @@
         <div style="margin-top: 4rem; text-align: center;">
             <a href="mailto:<?= htmlspecialchars($app['mail']['contact_email'] ?? 'info@campusly.it') ?>" class="btn btn-primary">
                 <i data-lucide="mail"></i> Contattaci per maggiori informazioni
+            </a>
         </div>
     </div>
 </section>

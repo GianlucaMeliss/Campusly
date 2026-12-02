@@ -1,11 +1,12 @@
 <?php
 // MAPPING COLORI UNIVERSITÀ
-$uniId = $course['university_id'] ?? 1;
+$uniId = (int)($course['university_id'] ?? 1);
 $uniColors = [
     1 => '#007161', // Insubria (Verde)
     2 => '#003366', // Statale Milano (Blu)
-    3 => '#b30000', // Bicocca (Rosso)
-    4 => '#e88300'  // PoliMi (Arancione)
+    3 => '#005f99', // USI (Blu Svizzera Italiana)
+    4 => '#e88300', // PoliMi (Arancione)
+    5 => '#b30000', // Bicocca (Rosso)
 ];
 $activeUniColor = $uniColors[$uniId] ?? '#E83E8C'; 
 $groupId = max(0, (int)($_GET['group'] ?? 0));
@@ -162,8 +163,8 @@ foreach ($groups as $g) {
             <!-- Form Unisciti -->
             <form id="dash-form-join-group" class="campusly-form" onsubmit="dashJoinGroup(event)">
                 <div class="form-group">
-                    <label>Codice di Invito (8 caratteri)</label>
-                    <input type="text" id="dash-join-code" required placeholder="Es. A1B2C3D4" style="text-transform: uppercase; font-family: monospace; letter-spacing: 2px; text-align: center; font-size: 1.1rem;">
+                    <label>Codice di Invito (12 caratteri)</label>
+                    <input type="text" id="dash-join-code" required maxlength="16" placeholder="Es. A1B2C3D4E5F6" style="text-transform: uppercase; font-family: monospace; letter-spacing: 2px; text-align: center; font-size: 1.1rem;">
                 </div>
                 <div class="form-group">
                     <label>Cosa vuoi far vedere agli altri?</label>

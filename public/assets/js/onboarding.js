@@ -272,19 +272,23 @@ document.getElementById('form-richiesta').addEventListener('submit', async funct
     btn.disabled = true;
 
     // Aggiungiamo i dati di contesto al payload
+    const csrf = window.CSRF_TOKEN || (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
     const payload = {
         type: document.getElementById('richiesta-tipo').value,
         name: document.getElementById('richiesta-nome').value,
         course_extra: document.getElementById('richiesta-corso-extra').value,
         context_uni: wizardData.uniName || '',
         context_course: wizardData.courseName || '',
-        csrf_token: window.CSRF_TOKEN
+        csrf_token: csrf
     };
 
     try {
         const response = await fetch(`${apiBasePath}/api/richiesta-onboarding`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': csrf
+            },
             body: JSON.stringify(payload)
         });
 

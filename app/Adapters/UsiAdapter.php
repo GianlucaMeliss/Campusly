@@ -57,8 +57,10 @@ class UsiAdapter implements UniversityAdapterInterface
         }
 
         $eventi = [];
-        $filtroInizioTs = $startDate !== '' ? (int)strtotime($startDate) : 0;
-        $filtroFineTs = $endDate !== '' ? (int)strtotime($endDate) : PHP_INT_MAX;
+        $parsedStart = $startDate !== '' ? strtotime($startDate) : false;
+        $parsedEnd = $endDate !== '' ? strtotime($endDate) : false;
+        $filtroInizioTs = $parsedStart !== false ? $parsedStart : 0;
+        $filtroFineTs = $parsedEnd !== false ? $parsedEnd : PHP_INT_MAX;
 
         foreach ($datiUSI as $eventoUSI) {
             $start = $eventoUSI['start'] ?? '';
@@ -68,8 +70,8 @@ class UsiAdapter implements UniversityAdapterInterface
                 continue;
             }
 
-            $lezioneTs = (int)strtotime((string)$start);
-            if ($lezioneTs < $filtroInizioTs || $lezioneTs > $filtroFineTs) {
+            $lezioneTs = strtotime((string)$start);
+            if ($lezioneTs === false || $lezioneTs < $filtroInizioTs || $lezioneTs > $filtroFineTs) {
                 continue;
             }
 
@@ -82,11 +84,19 @@ class UsiAdapter implements UniversityAdapterInterface
                 $profNomi = array_map(function ($l) {
                     return $l['person']['short_name'] ?? $l['person']['last_name'] ?? trim(($l['person']['first_name'] ?? '') . ' ' . ($l['person']['last_name'] ?? ''));
                 }, $eventoUSI['course']['lecturers']['data']);
-                $professore = implode(', ', array_filter($profNomi));
+                $profStr = implode(', ', array_filter($profNomi));
+                if ($profStr !== '') {
+                    $professore = $profStr;
+                }
             }
 
-            $isoStart = date('Y-m-d\TH:i:s.000', $lezioneTs);
-            $isoEnd = date('Y-m-d\TH:i:s.000', !empty($end) ? (int)strtotime((string)$end) : $lezioneTs);
+            $endTs = !empty($end) ? strtotime((string)$end) : false;
+            if ($endTs === false) {
+                $endTs = $lezioneTs;
+            }
+
+            $isoStart = gmdate('Y-m-d\TH:i:s.000\Z', $lezioneTs);
+            $isoEnd = gmdate('Y-m-d\TH:i:s.000\Z', $endTs);
 
             $eventi[] = [
                 'idPersonale'       => null,
